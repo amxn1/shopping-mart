@@ -52,4 +52,73 @@ export async function getClient() {
   return client;
 }
 
+/**
+ * Get pending vendor requests (role=retailer, vendor_status='pending')
+ */
+export async function getPendingVendors() {
+  const res = await query(
+    `SELECT user_id, email, name, vendor_name, vendor_description, commission_rate, created_at
+     FROM users
+     WHERE role = 'retailer' AND vendor_status = 'pending'
+     ORDER BY created_at ASC`,
+    []
+  );
+  return res.rows;
+}
+
+/**
+ * Approve a vendor by setting vendor_status = 'approved'
+ */
+export async function approveVendor(userId) {
+  const res = await query(
+    `UPDATE users
+     SET vendor_status = 'approved'
+     WHERE user_id = $1 AND role = 'retailer'
+     RETURNING user_id, email, vendor_status`,
+    [userId]
+  );
+  return res.rows[0];
+}
+
+/**
+ * Reject a vendor by setting vendor_status = 'rejected'
+ */
+export async function rejectVendor(userId) {
+  const res = await query(
+    `UPDATE users
+     SET vendor_status = 'rejected'
+     WHERE user_id = $1 AND role = 'retailer'
+     RETURNING user_id, email, vendor_status`,
+    [userId]
+  );
+  return res.rows[0];
+}
+
+/**
+ * Get a vendor by ID (including pending/approved/rejected)
+ */
+export async function getVendorById(userId) {
+  const res = await query(
+    `SELECT user_id, email, name, vendor_name, vendor_description, commission_rate, vendor_status, created_at
+     FROM users
+     WHERE user_id = $1 AND role = 'retailer'`,
+    [userId]
+  );
+  return res.rows[0];
+}
+
+/**
+ * Get products for a specific vendor (retailer)
+ */
+export async function getVendorProducts(vendorId) {
+  const res = await query(
+    `SELECT product_id, name, price, stock_quantity, image_url, created_at
+     FROM products
+     WHERE retailer_id = $1
+     ORDER BY product_id ASC`,
+    [vendorId]
+  );
+  return res.rows;
+}
+
 export default pool;

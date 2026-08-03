@@ -40,7 +40,7 @@ export default function StorefrontClient({ initialProducts, session }) {
     setErrorMsg('');
     setSuccessMsg('');
     const product = products.find((p) => p.product_id === productId);
-    
+
     setCart(
       cart
         .map((item) => {
@@ -77,7 +77,7 @@ export default function StorefrontClient({ initialProducts, session }) {
   const handleCheckout = () => {
     setErrorMsg('');
     setSuccessMsg('');
-    
+
     if (!session) {
       setErrorMsg('Please sign in to complete your checkout.');
       router.push('/login');
@@ -139,7 +139,7 @@ export default function StorefrontClient({ initialProducts, session }) {
             ) : (
               <Link
                 href="/login"
-                className="text-xs font-semibold bg-gradient-to-r from-violet-600 to-indigo-600 hover:from-violet-500 hover:to-indigo-500 text-white px-4 py-2.5 rounded-lg transition-all duration-200 shadow-md shadow-indigo-950/40"
+                className="text-xs font-semibold bg-gradient-to-r from-violet-600 to-indigo-600 hover:from-violet-500 hover:to-indigo-500 text-white px-4 py=2.5 rounded-lg transition-all duration-200 shadow-md shadow-indigo-950/40"
               >
                 Sign In
               </Link>
@@ -150,7 +150,7 @@ export default function StorefrontClient({ initialProducts, session }) {
 
       {/* Main Content Body */}
       <main className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8 flex-1 grid grid-cols-1 lg:grid-cols-3 gap-8">
-        
+
         {/* Products Listing Grid */}
         <div className="lg:col-span-2 space-y-6">
           <div className="flex justify-between items-center">
@@ -178,7 +178,26 @@ export default function StorefrontClient({ initialProducts, session }) {
                   >
                     {/* Visual Card Accent */}
                     <div className="absolute top-0 left-0 w-full h-1.5 bg-gradient-to-r from-violet-600/30 to-indigo-600/30 transform scale-x-0 group-hover:scale-x-100 transition-transform duration-300 origin-left"></div>
-                    
+
+                    {/* Product Image Container */}
+                    <div className="w-full h-44 bg-slate-950/60 rounded-xl mb-4 overflow-hidden relative border border-slate-800/50 flex items-center justify-center group-hover:border-slate-700/60 transition-colors">
+                      {product.image_url ? (
+                        /* eslint-disable-next-line @next/next/no-img-element */
+                        <img
+                          src={product.image_url}
+                          alt={product.name}
+                          className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
+                        />
+                      ) : (
+                        <div className="w-full h-full flex flex-col items-center justify-center text-slate-600 bg-slate-950/40">
+                          <svg className="w-8 h-8 mb-1 text-slate-600" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="1.5" d="M4 16l4.586-4.586a2 2 0 012.828 0L16 16m-2-2l1.586-1.586a2 2 0 012.828 0L20 14m-6-6h.01M6 20h12a2 2 0 002-2V6a2 2 0 00-2-2H6a2 2 0 00-2 2v12a2 2 0 002 2z" />
+                          </svg>
+                          <span className="text-[10px] text-slate-500 font-medium">No Image</span>
+                        </div>
+                      )}
+                    </div>
+
                     <div>
                       <div className="flex justify-between items-start mb-3">
                         <span className="text-[10px] font-mono font-bold text-slate-500 uppercase tracking-wider">
@@ -195,13 +214,26 @@ export default function StorefrontClient({ initialProducts, session }) {
                           </span>
                         )}
                       </div>
-                      
+
                       <h3 className="font-bold text-slate-200 group-hover:text-violet-300 transition-colors duration-200 mb-1">
                         {product.name}
                       </h3>
                       <p className="text-xs text-slate-400 font-medium mb-2">
                         {isOutOfStock ? 'Out of stock' : `${product.stock_quantity} available`}
                       </p>
+                      {product.vendor_name ? (
+                        <p className="text-xs text-slate-500 mt-1">
+                          Supplied by: {product.vendor_name}
+                        </p>
+                      ) : product.retailer_id ? (
+                        <p className="text-xs text-slate-500 mt-1">
+                          Supplied by Vendor ID: {product.retailer_id}
+                        </p>
+                      ) : (
+                        <p className="text-xs text-slate-500 mt-1">
+                          Supplied by Admin
+                        </p>
+                      )}
                     </div>
 
                     <div className="mt-4 pt-4 border-t border-slate-800/60 flex items-center justify-between">
@@ -295,7 +327,7 @@ export default function StorefrontClient({ initialProducts, session }) {
                         title="Remove item"
                       >
                         <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                          <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" />
+                          <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1-1v3M4 7h16" />
                         </svg>
                       </button>
                     </div>

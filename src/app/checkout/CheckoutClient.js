@@ -5,7 +5,19 @@ import { useRouter } from 'next/navigation';
 import Link from 'next/link';
 
 export default function CheckoutClient({ session }) {
-  const [cart, setCart] = useState([]);
+  const [cart, setCart] = useState(() => {
+    if (typeof window === 'undefined') return [];
+    const storedCart = localStorage.getItem('shopping_mart_cart');
+    if (storedCart) {
+      try {
+        const parsed = JSON.parse(storedCart);
+        if (Array.isArray(parsed) && parsed.length > 0) {
+          return parsed;
+        }
+      } catch (e) {}
+    }
+    return [];
+  });
   const [address, setAddress] = useState('');
   const [paymentMethod] = useState('Cash on Delivery'); // Fixed value
   const [loading, setLoading] = useState(false);
@@ -13,24 +25,12 @@ export default function CheckoutClient({ session }) {
   const [successOrder, setSuccessOrder] = useState(null);
   const router = useRouter();
 
-  // Load cart from localStorage on mount
+  // Redirect if cart is empty
   useEffect(() => {
-    const storedCart = localStorage.getItem('shopping_mart_cart');
-    if (storedCart) {
-      try {
-        const parsed = JSON.parse(storedCart);
-        if (Array.isArray(parsed) && parsed.length > 0) {
-          setCart(parsed);
-        } else {
-          router.push('/');
-        }
-      } catch (e) {
-        router.push('/');
-      }
-    } else {
+    if (cart.length === 0 && !successOrder) {
       router.push('/');
     }
-  }, [router]);
+  }, [cart, successOrder, router]);
 
   const handlePlaceOrder = async (e) => {
     e.preventDefault();

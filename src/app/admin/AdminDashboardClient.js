@@ -1,6 +1,6 @@
 'use client';
 
-import { useState } from 'react';
+import { useState, useEffect } from 'react';
 import { useRouter } from 'next/navigation';
 import Link from 'next/link';
 
@@ -9,10 +9,52 @@ export default function AdminDashboardClient({ initialProducts, session }) {
   const [name, setName] = useState('');
   const [price, setPrice] = useState('');
   const [stock, setStock] = useState('');
+  const [vendorId, setVendorId] = useState(null); // selected vendor ID (null for admin product)
+  const [imageUrl, setImageUrl] = useState('');
+  const [selectedFile, setSelectedFile] = useState(null);
+  const [previewUrl, setPreviewUrl] = useState(null);
+  const [vendors, setVendors] = useState([]); // list of approved retailers for dropdown
   const [loading, setLoading] = useState(false);
   const [formError, setFormError] = useState('');
   const [formSuccess, setFormSuccess] = useState('');
   const router = useRouter();
+
+  const handleFileChange = (e) => {
+    const file = e.target.files?.[0];
+    if (file) {
+      setSelectedFile(file);
+      setPreviewUrl(URL.createObjectURL(file));
+    }
+  };
+
+  const handleRemoveFile = () => {
+    setSelectedFile(null);
+    setPreviewUrl(null);
+  };
+
+  // Fetch approved vendors for dropdown
+  useEffect(() => {
+    let ignore = false;
+    async function loadVendors() {
+      try {
+        const res = await fetch('/api/vendor/requests?status=approved');
+        if (!res.ok) throw new Error('Failed to fetch vendors');
+        const data = await res.json();
+        if (!ignore) {
+          setVendors(data.vendors || []);
+        }
+      } catch (err) {
+        console.error('Failed to fetch vendors:', err);
+        if (!ignore) {
+          setVendors([]);
+        }
+      }
+    }
+    loadVendors();
+    return () => {
+      ignore = true;
+    };
+  }, []);
 
   const handleLogout = async () => {
     try {
@@ -50,6 +92,23 @@ export default function AdminDashboardClient({ initialProducts, session }) {
     }
 
     try {
+      let imgUrl = imageUrl.trim() || null;
+
+      // Upload local image file if selected
+      if (selectedFile) {
+        const uploadFormData = new FormData();
+        uploadFormData.append('file', selectedFile);
+        const uploadRes = await fetch('/api/upload', {
+          method: 'POST',
+          body: uploadFormData,
+        });
+        const uploadData = await uploadRes.json();
+        if (!uploadRes.ok) {
+          throw new Error(uploadData.error || 'Failed to upload image file.');
+        }
+        imgUrl = uploadData.url;
+      }
+
       const res = await fetch('/api/products', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -57,6 +116,8 @@ export default function AdminDashboardClient({ initialProducts, session }) {
           name: name.trim(),
           price: parsedPrice,
           stock_quantity: parsedStock,
+          retailer_id: vendorId, // may be null
+          image_url: imgUrl,
         }),
       });
 
@@ -70,7 +131,9 @@ export default function AdminDashboardClient({ initialProducts, session }) {
         setProducts((prev) => {
           const exists = prev.some((p) => p.product_id === data.product.product_id);
           if (exists) {
-            return prev.map((p) => p.product_id === data.product.product_id ? data.product : p);
+            return prev.map((p) =>
+              p.product_id === data.product.product_id ? data.product : p
+            );
           }
           return [...prev, data.product];
         });
@@ -78,9 +141,13 @@ export default function AdminDashboardClient({ initialProducts, session }) {
         setName('');
         setPrice('');
         setStock('');
+        setVendorId(null);
+        setImageUrl('');
+        setSelectedFile(null);
+        setPreviewUrl(null);
       }
     } catch (err) {
-      setFormError('Connection error. Please try again.');
+      setFormError(err.message || 'Connection error. Please try again.');
     } finally {
       setLoading(false);
     }
@@ -89,12 +156,18 @@ export default function AdminDashboardClient({ initialProducts, session }) {
   const handleDeleteProduct = async (productId, productName) => {
     setFormError('');
     setFormSuccess('');
-    if (!window.confirm(`Are you sure you want to delete '${productName}' from inventory?`)) {
+    if (
+      !window.confirm(
+        `Are you sure you want to delete '${productName}' from inventory?`
+      )
+    ) {
       return;
     }
 
     try {
-      const res = await fetch(`/api/products?id=${productId}`, { method: 'DELETE' });
+      const res = await fetch(`/api/products?id=${productId}`, {
+        method: 'DELETE',
+      });
       const data = await res.json();
       if (!res.ok) {
         setFormError(data.error || 'Failed to delete product.');
@@ -136,24 +209,30 @@ export default function AdminDashboardClient({ initialProducts, session }) {
       <header className="border-b border-slate-800/80 bg-slate-900/40 backdrop-blur-md sticky top-0 z-50">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-4 flex items-center justify-between">
           <div className="flex items-center gap-3">
-            <h1 className="text-xl font-extrabold bg-gradient-to-r from-violet-400 via-indigo-200 to-cyan-300 bg-clip-text text-transparent">
-              Shopping Mart Admin
+            <div className="w-8 h-8 rounded-lg bg-gradient-to-tr from-violet-600 to-indigo-500 flex items-center justify-center font-bold text-white shadow-md shadow-violet-900/30">
+              M
+            </div>
+            <h1 className="text-xl font-black bg-gradient-to-r from-violet-400 via-indigo-200 to-cyan-300 bg-clip-text text-transparent">
+              Shopping Mart
             </h1>
-            <span className="text-xs uppercase px-2 py-0.5 bg-slate-800 text-slate-400 rounded-md font-mono tracking-wider">
-              Control Panel
-            </span>
           </div>
 
           <div className="flex items-center gap-4">
             <div className="text-right hidden sm:block">
-              <p className="text-xs font-semibold text-slate-400">Logged in as:</p>
-              <p className="text-sm font-medium text-indigo-300">{session?.name || 'Admin'}</p>
+              <p className="text-[10px] uppercase font-bold tracking-wider text-slate-500">Signed In</p>
+              <p className="text-sm font-medium text-slate-200">{session.name}</p>
             </div>
             <Link
               href="/"
               className="text-xs font-medium bg-slate-800 hover:bg-slate-700 border border-slate-700/60 text-slate-300 px-3.5 py-2 rounded-lg transition-colors duration-200"
             >
               View Storefront
+            </Link>
+            <Link
+              href="/admin/vendor-requests"
+              className="text-xs font-medium bg-slate-800 hover:bg-slate-700 border border-slate-700/60 text-slate-300 px-3.5 py-2 rounded-lg transition-colors duration-200"
+            >
+              Vendor Requests
             </Link>
             <button
               onClick={handleLogout}
@@ -168,7 +247,7 @@ export default function AdminDashboardClient({ initialProducts, session }) {
       {/* Main Container */}
       <main className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
         <div className="grid grid-cols-1 lg:grid-cols-3 gap-8">
-          
+
           {/* Add Product Form Column */}
           <div className="lg:col-span-1">
             <div className="bg-slate-900/50 backdrop-blur-xl border border-slate-800/80 rounded-2xl p-6 shadow-xl sticky top-24">
@@ -203,6 +282,25 @@ export default function AdminDashboardClient({ initialProducts, session }) {
                   />
                 </div>
 
+                {/* Vendor Dropdown */}
+                <div>
+                  <label className="block text-xs font-semibold uppercase tracking-wider text-slate-400 mb-1.5">
+                    Assign to Vendor (optional)
+                  </label>
+                  <select
+                    value={vendorId ?? ''}
+                    onChange={(e) => setVendorId(e.target.value === '' ? null : parseInt(e.target.value))}
+                    className="w-full bg-slate-950/80 border border-slate-800 focus:border-violet-500 focus:ring-1 focus:ring-violet-500 rounded-xl px-3.5 py-2.5 text-xs text-slate-200 placeholder-slate-600 outline-none transition-all duration-200"
+                  >
+                    <option value="">None (Admin Product)</option>
+                    {vendors.map((v) => (
+                      <option key={v.user_id} value={v.user_id}>
+                        {`${v.vendor_name || v.name} (${v.email})`}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
                 <div className="grid grid-cols-2 gap-4">
                   <div>
                     <label className="block text-xs font-semibold uppercase tracking-wider text-slate-400 mb-1.5">
@@ -231,6 +329,56 @@ export default function AdminDashboardClient({ initialProducts, session }) {
                       onChange={(e) => setStock(e.target.value)}
                       placeholder="25"
                       required
+                      className="w-full bg-slate-950/80 border border-slate-800 focus:border-violet-500 focus:ring-1 focus:ring-violet-500 rounded-xl px-3.5 py-2.5 text-xs text-slate-200 placeholder-slate-600 outline-none transition-all duration-200"
+                    />
+                  </div>
+                </div>
+
+                {/* Product Photo Upload / Image URL */}
+                <div className="space-y-3">
+                  <div>
+                    <label className="block text-xs font-semibold uppercase tracking-wider text-slate-400 mb-1.5">
+                      Upload Product Photo
+                    </label>
+                    <input
+                      type="file"
+                      accept="image/*"
+                      onChange={handleFileChange}
+                      className="block w-full text-xs text-slate-400 file:mr-3 file:py-2 file:px-4 file:rounded-xl file:border-0 file:text-xs file:font-semibold file:bg-violet-950/60 file:text-violet-300 file:border-violet-900/50 hover:file:bg-violet-900/60 cursor-pointer border border-slate-800 rounded-xl p-1 bg-slate-950/80"
+                    />
+                  </div>
+
+                  {previewUrl && (
+                    <div className="flex items-center gap-3 p-2.5 bg-slate-950/60 border border-slate-800 rounded-xl">
+                      {/* eslint-disable-next-line @next/next/no-img-element */}
+                      <img
+                        src={previewUrl}
+                        alt="Preview"
+                        className="w-14 h-14 object-cover rounded-lg border border-violet-500/50"
+                      />
+                      <div className="flex-1 min-w-0">
+                        <p className="text-xs font-medium text-slate-200 truncate">{selectedFile?.name}</p>
+                        <p className="text-[10px] text-slate-500">{(selectedFile?.size / 1024).toFixed(1)} KB</p>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={handleRemoveFile}
+                        className="text-xs text-rose-400 hover:text-rose-300 font-semibold px-2 py-1 bg-rose-950/40 rounded-lg border border-rose-900/40"
+                      >
+                        Remove
+                      </button>
+                    </div>
+                  )}
+
+                  <div>
+                    <label className="block text-xs font-semibold uppercase tracking-wider text-slate-400 mb-1.5">
+                      Or Image URL (optional)
+                    </label>
+                    <input
+                      type="text"
+                      value={imageUrl}
+                      onChange={(e) => setImageUrl(e.target.value)}
+                      placeholder="https://example.com/image.jpg"
                       className="w-full bg-slate-950/80 border border-slate-800 focus:border-violet-500 focus:ring-1 focus:ring-violet-500 rounded-xl px-3.5 py-2.5 text-xs text-slate-200 placeholder-slate-600 outline-none transition-all duration-200"
                     />
                   </div>
@@ -280,9 +428,11 @@ export default function AdminDashboardClient({ initialProducts, session }) {
                     <thead>
                       <tr className="border-b border-slate-800 text-slate-400 text-xs font-semibold uppercase tracking-wider">
                         <th className="py-3 px-4">ID</th>
+                        <th className="py-3 px-4">Image</th>
                         <th className="py-3 px-4">Name</th>
                         <th className="py-3 px-4">Price</th>
                         <th className="py-3 px-4 text-center">Status</th>
+                        <th className="py-3 px-4 text-center">Vendor</th>
                         <th className="py-3 px-4 text-center">Actions</th>
                       </tr>
                     </thead>
@@ -290,9 +440,36 @@ export default function AdminDashboardClient({ initialProducts, session }) {
                       {products.map((product) => (
                         <tr key={product.product_id} className="hover:bg-slate-850/40 transition-colors duration-150">
                           <td className="py-3.5 px-4 font-mono text-slate-500">#{product.product_id}</td>
+                          <td className="py-3.5 px-4">
+                            {product.image_url ? (
+                              /* eslint-disable-next-line @next/next/no-img-element */
+                              <img
+                                src={product.image_url}
+                                alt={product.name}
+                                className="w-10 h-10 object-cover rounded-lg border border-slate-800"
+                              />
+                            ) : (
+                              <div className="w-10 h-10 bg-slate-950/60 rounded-lg border border-slate-800 flex items-center justify-center text-[10px] text-slate-600">
+                                No img
+                              </div>
+                            )}
+                          </td>
                           <td className="py-3.5 px-4 font-semibold text-slate-200">{product.name}</td>
                           <td className="py-3.5 px-4 text-indigo-300 font-semibold">₹{parseFloat(product.price).toFixed(2)}</td>
                           <td className="py-3.5 px-4 text-center">{getStockBadge(product.stock_quantity)}</td>
+                          <td className="py-3.5 px-4 text-center">
+                            {product.vendor_name ? (
+                              <span className="text-xs font-medium">
+                                {product.vendor_name}
+                              </span>
+                            ) : product.retailer_id ? (
+                              <span className="text-xs font-medium">
+                                Vendor ID: {product.retailer_id}
+                              </span>
+                            ) : (
+                              <span className="text-xs text-slate-500">Admin</span>
+                            )}
+                          </td>
                           <td className="py-3.5 px-4 text-center">
                             <button
                               onClick={() => handleDeleteProduct(product.product_id, product.name)}

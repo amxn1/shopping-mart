@@ -133,6 +133,15 @@ export default function LoginPage() {
             </div>
           </div>
           <div className="pt-4">
+            <p className="text-xs text-slate-400">
+              Not a retailer yet?{' '}
+              <Link
+                href="/vendor/register"
+                className="font-medium text-violet-400 hover:text-violet-300 underline"
+              >
+                Register as a Vendor
+              </Link>
+            </p>
             <Link href="/" className="text-violet-400 hover:text-violet-300 font-medium transition-colors duration-200">
               ← Return to Storefront
             </Link>
