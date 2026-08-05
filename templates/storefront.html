@@ -1,0 +1,160 @@
+{% extends "base.html" %}
+
+{% block title %}Shopping Mart - Storefront{% endblock %}
+
+{% block content %}
+<div class="space-y-8">
+    <!-- Hero Banner -->
+    <div class="bg-gradient-to-r from-slate-900 via-indigo-900 to-slate-900 text-white rounded-3xl p-8 shadow-xl flex flex-col md:flex-row items-center justify-between">
+        <div class="space-y-3 max-w-xl">
+            <span class="inline-block bg-indigo-500/20 text-indigo-300 border border-indigo-500/30 text-xs px-3 py-1 rounded-full font-semibold">
+                Special Offers & Recommendations
+            </span>
+            <h1 class="text-3xl md:text-5xl font-extrabold tracking-tight">Discover Next-Gen Products</h1>
+            <p class="text-indigo-200 text-sm md:text-base">Shop electronics, groceries, bakery items, and accessories with instant intelligent recommendations.</p>
+        </div>
+    </div>
+
+    <!-- Search & Filter Bar -->
+    <div class="flex flex-col md:flex-row gap-4 justify-between items-center bg-white p-4 rounded-2xl shadow-sm border border-gray-100">
+        <form method="GET" action="/" class="w-full md:w-1/2 flex gap-2">
+            <input type="text" name="search" value="{{ search or '' }}" placeholder="Search products..." class="w-full px-4 py-2 border rounded-xl focus:outline-none focus:ring-2 focus:ring-indigo-500">
+            <button type="submit" class="bg-indigo-600 hover:bg-indigo-700 text-white px-5 py-2 rounded-xl font-medium transition">
+                Search
+            </button>
+        </form>
+
+        <div class="flex gap-2 overflow-x-auto w-full md:w-auto py-1">
+            <a href="/" class="px-3 py-1.5 rounded-lg text-sm font-medium {% if not active_tag %}bg-indigo-600 text-white{% else %}bg-gray-100 text-gray-700 hover:bg-gray-200{% endif %}">
+                All
+            </a>
+            {% for tag in all_tags %}
+                <a href="/?tag={{ tag }}" class="px-3 py-1.5 rounded-lg text-sm font-medium whitespace-nowrap {% if active_tag == tag %}bg-indigo-600 text-white{% else %}bg-gray-100 text-gray-700 hover:bg-gray-200{% endif %}">
+                    {{ tag }}
+                </a>
+            {% endfor %}
+        </div>
+    </div>
+
+    <!-- Product Grid -->
+    <div>
+        <h2 class="text-2xl font-bold text-gray-800 mb-6">
+            {% if active_tag %}Category: {{ active_tag }}{% elif search %}Search results for "{{ search }}"{% else %}Featured Products{% endif %}
+        </h2>
+
+        {% if products %}
+            <div class="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-6">
+                {% for product in products %}
+                    <div class="bg-white rounded-2xl shadow-sm border border-gray-100 overflow-hidden hover:shadow-lg transition flex flex-col justify-between group">
+                        <div class="relative cursor-pointer" onclick="openProductModal({{ product.product_id }})">
+                            <img src="{{ product.image_url if product.image_url else '/static/placeholder.jpg' }}" alt="{{ product.name }}" class="w-full h-48 object-cover group-hover:scale-105 transition duration-300" onerror="this.src='/static/placeholder.jpg'">
+                            {% if product.stock_quantity <= 0 %}
+                                <span class="absolute top-2 right-2 bg-red-600 text-white text-xs px-2 py-1 rounded font-bold">Out of Stock</span>
+                            {% endif %}
+                        </div>
+
+                        <div class="p-4 flex-grow flex flex-col justify-between space-y-3">
+                            <div>
+                                <h3 class="font-bold text-gray-900 group-hover:text-indigo-600 transition cursor-pointer" onclick="openProductModal({{ product.product_id }})">
+                                    {{ product.name }}
+                                </h3>
+                                <p class="text-indigo-600 font-extrabold text-lg mt-1">${{ "%.2f"|format(product.price) }}</p>
+                                
+                                {% if product.tags %}
+                                    <div class="flex flex-wrap gap-1 mt-2">
+                                        {% for t in product.tags %}
+                                            <span class="text-xs bg-gray-100 text-gray-600 px-2 py-0.5 rounded">{{ t }}</span>
+                                        {% endfor %}
+                                    </div>
+                                {% endif %}
+                            </div>
+
+                            <button onclick='addToCart({"productId": {{ product.product_id }}, "name": "{{ product.name }}", "price": {{ product.price }}, "imageUrl": "{{ product.image_url }}"})' 
+                                    {% if product.stock_quantity <= 0 %}disabled{% endif %}
+                                    class="w-full bg-slate-900 hover:bg-indigo-600 disabled:bg-gray-300 text-white font-medium py-2 rounded-xl transition">
+                                {% if product.stock_quantity > 0 %}Add to Cart{% else %}Out of Stock{% endif %}
+                            </button>
+                        </div>
+                    </div>
+                {% endfor %}
+            </div>
+        {% else %}
+            <div class="text-center py-16 bg-white rounded-2xl border border-dashed">
+                <p class="text-gray-500 text-lg">No products found matching your filter.</p>
+                <a href="/" class="mt-4 inline-block text-indigo-600 font-semibold hover:underline">Clear filters</a>
+            </div>
+        {% endif %}
+    </div>
+</div>
+
+<!-- Product Detail & Recommendations Modal -->
+<div id="productModal" class="fixed inset-0 z-50 hidden bg-black/60 backdrop-blur-sm flex items-center justify-center p-4">
+    <div class="bg-white max-w-2xl w-full rounded-3xl p-6 shadow-2xl relative max-h-[90vh] overflow-y-auto space-y-6">
+        <button onclick="closeProductModal()" class="absolute top-4 right-4 text-gray-400 hover:text-gray-600 text-2xl font-bold">&times;</button>
+        
+        <div id="modalContent" class="space-y-4">
+            <!-- Loaded dynamically -->
+        </div>
+    </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+    async function openProductModal(productId) {
+        const modal = document.getElementById('productModal');
+        const content = document.getElementById('modalContent');
+        modal.classList.remove('hidden');
+        content.innerHTML = '<div class="text-center py-12 text-gray-500 font-medium">Loading recommendations & details...</div>';
+
+        try {
+            const res = await fetch(`/api/recommendations?productId=${productId}`);
+            const data = await res.json();
+            
+            let html = `
+                <div class="flex flex-col md:flex-row gap-6 items-start">
+                    <img src="${data.product.image_url || '/static/placeholder.jpg'}" class="w-full md:w-1/2 h-56 object-cover rounded-2xl border" onerror="this.src='/static/placeholder.jpg'">
+                    <div class="space-y-3">
+                        <h2 class="text-2xl font-bold text-gray-900">${data.product.name}</h2>
+                        <p class="text-2xl font-black text-indigo-600">$${parseFloat(data.product.price).toFixed(2)}</p>
+                        <p class="text-sm text-gray-600">Stock available: <strong>${data.product.stock_quantity}</strong></p>
+                        <button onclick='addToCart({"productId": ${data.product.product_id}, "name": "${data.product.name}", "price": ${data.product.price}, "imageUrl": "${data.product.image_url}"})' class="w-full bg-indigo-600 hover:bg-indigo-700 text-white font-semibold py-2.5 rounded-xl transition">
+                            Add to Cart
+                        </button>
+                    </div>
+                </div>
+                <div class="border-t pt-4">
+                    <h3 class="text-lg font-bold text-gray-900 mb-3">Recommended Products</h3>
+            `;
+
+            if (data.recommendations && data.recommendations.length > 0) {
+                html += '<div class="grid grid-cols-2 sm:grid-cols-3 gap-4">';
+                data.recommendations.forEach(rec => {
+                    html += `
+                        <div class="bg-gray-50 p-3 rounded-xl border text-center space-y-2">
+                            <img src="${rec.imageUrl || '/static/placeholder.jpg'}" class="w-full h-24 object-cover rounded-lg" onerror="this.src='/static/placeholder.jpg'">
+                            <h4 class="font-medium text-xs text-gray-900 line-clamp-1">${rec.name}</h4>
+                            <p class="text-indigo-600 font-bold text-xs">$${rec.price.toFixed(2)}</p>
+                            <button onclick='addToCart({"productId": ${rec.productId}, "name": "${rec.name}", "price": ${rec.price}, "imageUrl": "${rec.imageUrl}"})' class="w-full text-xs bg-slate-900 hover:bg-indigo-600 text-white py-1 rounded-md transition">
+                                Add
+                            </button>
+                        </div>
+                    `;
+                });
+                html += '</div>';
+            } else {
+                html += '<p class="text-gray-500 text-sm">No related products found yet.</p>';
+            }
+
+            html += '</div>';
+            content.innerHTML = html;
+        } catch (e) {
+            content.innerHTML = '<p class="text-red-500 text-center py-8">Failed to load recommendations.</p>';
+        }
+    }
+
+    function closeProductModal() {
+        document.getElementById('productModal').classList.add('hidden');
+    }
+</script>
+{% endblock %}

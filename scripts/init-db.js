@@ -30,7 +30,7 @@ if (!dbUrl) {
 }
 
 // Extract base connection to postgres default database (to create the shopping_mart DB if missing)
-// e.g., 'postgresql://postgres:postgres@localhost:5432/shopping_mart' -> 'postgresql://postgres:postgres@localhost:5432/postgres'
+ // e.g., 'postgresql://postgres:postgres@localhost:5432/shopping_mart' -> 'postgresql://postgres:postgres@localhost:5432/postgres'
 const parsedUrl = new URL(dbUrl);
 const dbName = parsedUrl.pathname.substring(1); // 'shopping_mart'
 parsedUrl.pathname = '/postgres'; // connect to default DB first
@@ -41,10 +41,9 @@ async function init() {
   const adminClient = new Client({ connectionString: baseDbUrl });
   try {
     await adminClient.connect();
-    
-    // Check if the target database exists
-    const dbCheck = await adminClient.query('SELECT 1 FROM pg_database WHERE datname = $1', [dbName]);
-    if (dbCheck.rowCount === 0) {
+
+  // Check if the target database exists = await adminClient.query('SELECT 1 FROM pg_database WHERE datname = $1', [dbName]);
+    if (exists.rowCount === 0) {
       console.log(`Database '${dbName}' does not exist. Creating it...`);
       // CREATE DATABASE cannot run inside a transaction block or with parameterized queries in some pg environments, so run raw SQL
       await adminClient.query(`CREATE DATABASE ${dbName}`);
@@ -66,6 +65,7 @@ async function init() {
 
     // Drop tables in reverse dependency order
     console.log('Dropping existing tables if they exist...');
+    await client.query('DROP TABLE IF EXISTS product_recommendations CASCADE;');
     await client.query('DROP TABLE IF EXISTS order_items CASCADE;');
     await client.query('DROP TABLE IF EXISTS orders CASCADE;');
     await client.query('DROP TABLE IF EXISTS products CASCADE;');
@@ -73,7 +73,7 @@ async function init() {
 
     // Create tables
     console.log('Creating tables...');
-    
+
     // Users Table
     await client.query(`
       CREATE TABLE users (
@@ -92,7 +92,9 @@ async function init() {
         product_id SERIAL PRIMARY KEY,
         name VARCHAR(150) NOT NULL,
         price DECIMAL(10, 2) NOT NULL,
-        stock_quantity INT NOT NULL CHECK (stock_quantity >= 0)
+        stock_quantity INT NOT NULL CHECK (stock_quantity >= 0),
+        image_url TEXT,
+        tags TEXT[]
       );
     `);
     console.log(' - Created table: products');
@@ -121,6 +123,26 @@ async function init() {
     `);
     console.log(' - Created table: order_items');
 
+    // Product Recommendations Table (for caching)
+    await client.query(`
+      CREATE TABLE product_recommendations (
+        id SERIAL PRIMARY KEY,
+        product_id INT NOT NULL REFERENCES products(product_id) ON DELETE CASCADE,
+        recommended_product_id INT NOT NULL REFERENCES products(product_id) ON DELETE CASCADE,
+        type VARCHAR(20) NOT NULL, -- 'collaborative', 'content-based', 'unified'
+        similarity DECIMAL(5, 4) NOT NULL,
+        name VARCHAR(150) NOT NULL,
+        price DECIMAL(10, 2) NOT NULL,
+        image_url TEXT,
+        created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP
+      );
+    `);
+    console.log(' - Created table: product_recommendations');
+
+    // Create indexes for better performance
+    await client.query('CREATE INDEX IF NOT EXISTS idx_product_recommendations_product_type ON product_recommendations(product_id, type);');
+    await client.query('CREATE INDEX IF NOT EXISTS idx_products_tags ON products USING GIN(tags);');
+
     // Seed Data
     console.log('\nSeeding demo data...');
 
@@ -130,7 +152,7 @@ async function init() {
 
     // Seed Users
     await client.query(`
-      INSERT INTO users (name, email, password_hash, is_admin) VALUES 
+      INSERT INTO users (name, email, password_hash, is_admin) VALUES
       ('Admin User', 'admin@shoppingmart.com', $1, TRUE),
       ('Regular Customer', 'user@shoppingmart.com', $2, FALSE);
     `, [adminPasswordHash, userPasswordHash]);
@@ -138,14 +160,19 @@ async function init() {
 
     // Seed Products
     await client.query(`
-      INSERT INTO products (name, price, stock_quantity) VALUES 
-      ('Wireless Ergonomic Mouse', 29.99, 50),
-      ('RGB Mechanical Keyboard', 89.99, 30),
-      ('27-inch 4K IPS Monitor', 329.50, 15),
-      ('USB-C Fast Charging Cable (2m)', 12.99, 100),
-      ('Adjustable Laptop Stand', 39.99, 45);
+      INSERT INTO products (name, price, stock_quantity, image_url, tags) VALUES
+      ('Wireless Ergonomic Mouse', 29.99, 50, 'mouse.jpg', '{electronics,computer,accessories}'),
+      ('RGB Mechanical Keyboard', 89.99, 30, 'keyboard.jpg', '{electronics,computer,gaming}'),
+      ('27-inch 4K IPS Monitor', 329.50, 15, 'monitor.jpg', '{electronics,computer,display}'),
+      ('USB-C Fast Charging Cable (2m)', 12.99, 100, 'cable.jpg', '{electronics,charging,cables}'),
+      ('Adjustable Laptop Stand', 39.99, 45, 'stand.jpg', '{electronics,computer,accessories}'),
+      ('Organic Bananas', 1.99, 100, 'bananas.jpg', '{food,grocery,organic,fruit}'),
+      ('Whole Wheat Bread', 2.49, 50, 'bread.jpg', '{food,grocery,bakery}'),
+      ('Free Range Eggs', 3.99, 30, 'eggs.jpg', '{food,grocery,protein,dairy}'),
+      ('Almond Milk', 4.29, 20, 'almond-milk.jpg', '{food,grocery,dairy-free,vegan}'),
+      ('Blueberry Muffins', 3.49, 15, 'muffins.jpg', '{food,grocery,bakery,snacks}');
     `);
-    console.log(' - Seeded initial products inventory');
+    console.log(' - Seeded initial products inventory with tags');
 
     console.log('\nDatabase initialization completed successfully!');
   } catch (err) {

@@ -1,0 +1,99 @@
+{% extends "base.html" %}
+
+{% block title %}Vendor Dashboard - Shopping Mart{% endblock %}
+
+{% block content %}
+<div class="space-y-8">
+    <div class="bg-white p-6 rounded-2xl shadow-sm border border-gray-100 flex flex-col md:flex-row justify-between items-start md:items-center">
+        <div>
+            <span class="text-xs bg-emerald-100 text-emerald-800 font-bold px-2.5 py-1 rounded-full">Approved Vendor</span>
+            <h1 class="text-2xl font-bold text-gray-900 mt-2">Vendor Dashboard: {{ user.name }}</h1>
+            <p class="text-sm text-gray-500">Manage your product catalog and add new inventory.</p>
+        </div>
+    </div>
+
+    <!-- Add Product Form -->
+    <div class="bg-white p-6 rounded-2xl shadow-sm border border-gray-100 space-y-4">
+        <h2 class="text-lg font-bold text-gray-800">➕ Add Vendor Product</h2>
+        <form onsubmit="handleVendorAddProduct(event)" class="grid grid-cols-1 md:grid-cols-2 gap-4">
+            <div>
+                <label class="block text-xs font-semibold text-gray-700 mb-1">Product Name</label>
+                <input type="text" id="vProdName" required class="w-full px-3 py-2 border rounded-xl outline-none focus:ring-2 focus:ring-emerald-500">
+            </div>
+            <div>
+                <label class="block text-xs font-semibold text-gray-700 mb-1">Price ($)</label>
+                <input type="number" step="0.01" id="vProdPrice" required class="w-full px-3 py-2 border rounded-xl outline-none focus:ring-2 focus:ring-emerald-500">
+            </div>
+            <div>
+                <label class="block text-xs font-semibold text-gray-700 mb-1">Stock Quantity</label>
+                <input type="number" id="vProdStock" required class="w-full px-3 py-2 border rounded-xl outline-none focus:ring-2 focus:ring-emerald-500">
+            </div>
+            <div>
+                <label class="block text-xs font-semibold text-gray-700 mb-1">Tags (comma separated)</label>
+                <input type="text" id="vProdTags" placeholder="grocery, organic, fruit" class="w-full px-3 py-2 border rounded-xl outline-none focus:ring-2 focus:ring-emerald-500">
+            </div>
+            <div class="md:col-span-2">
+                <label class="block text-xs font-semibold text-gray-700 mb-1">Product Image URL</label>
+                <input type="text" id="vProdImageUrl" placeholder="https://example.com/image.jpg" class="w-full px-3 py-2 border rounded-xl outline-none focus:ring-2 focus:ring-emerald-500">
+            </div>
+            <div class="md:col-span-2">
+                <button type="submit" class="w-full bg-emerald-600 hover:bg-emerald-700 text-white font-bold py-2.5 rounded-xl transition">
+                    Publish Vendor Product
+                </button>
+            </div>
+        </form>
+    </div>
+
+    <!-- Vendor Product Table -->
+    <div class="bg-white p-6 rounded-2xl shadow-sm border border-gray-100 space-y-4">
+        <h2 class="text-lg font-bold text-gray-800">📦 Your Listed Products</h2>
+        {% if products %}
+            <div class="overflow-x-auto">
+                <table class="w-full text-left text-sm text-gray-600">
+                    <thead class="bg-gray-50 text-gray-800 font-semibold border-b">
+                        <tr>
+                            <th class="p-3">ID</th>
+                            <th class="p-3">Product Name</th>
+                            <th class="p-3">Price</th>
+                            <th class="p-3">Stock Quantity</th>
+                        </tr>
+                    </thead>
+                    <tbody class="divide-y">
+                        {% for p in products %}
+                            <tr>
+                                <td class="p-3 font-mono text-xs">{{ p.product_id }}</td>
+                                <td class="p-3 font-semibold text-gray-900">{{ p.name }}</td>
+                                <td class="p-3 font-bold text-emerald-600">${{ "%.2f"|format(p.price) }}</td>
+                                <td class="p-3">{{ p.stock_quantity }}</td>
+                            </tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+        {% else %}
+            <p class="text-gray-500 text-sm">You have not listed any products yet.</p>
+        {% endif %}
+    </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+    async function handleVendorAddProduct(e) {
+        e.preventDefault();
+        const name = document.getElementById('vProdName').value;
+        const price = parseFloat(document.getElementById('vProdPrice').value);
+        const stock_quantity = parseInt(document.getElementById('vProdStock').value);
+        const tags = document.getElementById('vProdTags').value.split(',').map(t => t.trim()).filter(Boolean);
+        const image_url = document.getElementById('vProdImageUrl').value;
+
+        const res = await fetch('/api/products', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ name, price, stock_quantity, tags, image_url })
+        });
+        if (res.ok) window.location.reload();
+        else alert('Failed to publish product');
+    }
+</script>
+{% endblock %}
