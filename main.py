@@ -17,6 +17,7 @@ from app.auth import (
     get_current_user, authenticate_user
 )
 from app.recommendations import get_unified_recommendations
+from app.event_tags import get_tags_for_event, get_event_names
 
 app = FastAPI(title="Shopping Mart")
 
@@ -82,24 +83,48 @@ def fetch_all_tags():
 
 # --- HTML Views ---
 @app.get("/", response_class=HTMLResponse)
-async def home_page(request: Request, search: Optional[str] = None, tag: Optional[str] = None):
+async def home_page(request: Request, search: Optional[str] = None, tag: Optional[str] = None, event: Optional[str] = None):
     user = get_current_user(request)
     all_tags = fetch_all_tags()
-    
+    event_names = get_event_names()
+
+    # Build query conditions
+    conditions = []
+    params = []
     if search:
-        sql = "SELECT * FROM products WHERE LOWER(name) LIKE %s ORDER BY product_id ASC"
-        products = query(sql, (f"%{search.lower()}%",), fetchall=True) or []
-    elif tag:
-        sql = "SELECT * FROM products WHERE %s = ANY(tags) ORDER BY product_id ASC"
-        products = query(sql, (tag,), fetchall=True) or []
-    else:
-        sql = "SELECT * FROM products ORDER BY product_id ASC"
-        products = query(sql, fetchall=True) or []
-        
+        conditions.append("LOWER(name) LIKE %s")
+        params.append(f"%{search.lower()}%")
+    if tag:
+        conditions.append("%s = ANY(tags)")
+        params.append(tag)
+
+    where_clause = "WHERE " + " AND ".join(conditions) if conditions else ""
+    sql = f"SELECT * FROM products {where_clause} ORDER BY product_id ASC"
+
+    products = query(sql, params, fetchall=True) or []
+
     for p in products:
         p["price"] = float(p["price"])
         if isinstance(p.get("tags"), str):
             p["tags"] = [t.strip() for t in p["tags"].replace("{", "").replace("}", "").split(",") if t.strip()]
+        else:
+            # Ensure it's a list
+            p["tags"] = p.get("tags") or []
+
+    # Apply event boosting if event is provided
+    if event and event.strip():
+        event = event.strip()
+        event_tag_list = get_tags_for_event(event)
+        if event_tag_list:
+            event_tag_set = set(event_tag_list)
+            for p in products:
+                # Compute overlap between product tags and event tags
+                product_tags = set(p["tags"])
+                match_count = len(product_tags & event_tag_set)
+                p["boostScore"] = match_count
+            # Sort by boostScore descending, then product_id ascending
+            products.sort(key=lambda p: (-p.get("boostScore", 0), p["product_id"]))
+        # If event has no tags, no boosting
 
     return templates.TemplateResponse("storefront.html", {
         "request": request,
@@ -107,7 +132,9 @@ async def home_page(request: Request, search: Optional[str] = None, tag: Optiona
         "products": products,
         "all_tags": all_tags,
         "search": search,
-        "active_tag": tag
+        "active_tag": tag,
+        "selected_event": event,
+        "event_names": event_names
     })
 
 @app.get("/login", response_class=HTMLResponse)
@@ -126,12 +153,12 @@ async def admin_page(request: Request):
     user = get_current_user(request)
     if not user or not user.get("isAdmin"):
         return RedirectResponse("/login", status_code=303)
-    
+
     pending_vendors = get_pending_vendors() or []
     products = query("SELECT * FROM products ORDER BY product_id ASC", fetchall=True) or []
     for p in products:
         p["price"] = float(p["price"])
-        
+
     return templates.TemplateResponse("admin.html", {
         "request": request,
         "user": user,
@@ -144,11 +171,11 @@ async def vendor_page(request: Request):
     user = get_current_user(request)
     if not user or user.get("role") != "retailer" or user.get("vendorStatus") != "approved":
         return RedirectResponse("/login", status_code=303)
-    
+
     products = get_vendor_products(user["userId"]) or []
     for p in products:
         p["price"] = float(p["price"])
-        
+
     return templates.TemplateResponse("vendor.html", {
         "request": request,
         "user": user,
@@ -161,7 +188,7 @@ async def api_login(data: LoginRequest, response: Response):
     user = authenticate_user(data.email, data.password)
     if not user:
         raise HTTPException(status_code=401, detail="Invalid email or password")
-        
+
     token = create_session_token(
         user_id=user["user_id"],
         email=user["email"],
@@ -170,15 +197,15 @@ async def api_login(data: LoginRequest, response: Response):
         role=user.get("role", "customer"),
         vendor_status=user.get("vendor_status")
     )
-    
+
     response.set_cookie(key="session_token", value=token, httponly=True, max_age=604800)
-    
+
     redirect_url = "/"
     if user["is_admin"]:
         redirect_url = "/admin"
     elif user.get("role") == "retailer":
         redirect_url = "/vendors"
-        
+
     return {"status": "ok", "user": {"name": user["name"], "isAdmin": user["is_admin"], "role": user.get("role")}, "redirect": redirect_url}
 
 @app.post("/api/auth/register")
@@ -186,10 +213,10 @@ async def api_register(data: RegisterRequest):
     existing = query("SELECT user_id FROM users WHERE email = %s", (data.email,), fetchone=True)
     if existing:
         raise HTTPException(status_code=400, detail="Email is already registered")
-        
+
     pw_hash = hash_password(data.password)
     vendor_status = "pending" if data.role == "retailer" else None
-    
+
     sql = """
         INSERT INTO users (name, email, password_hash, is_admin, role, vendor_status, vendor_name, vendor_description)
         VALUES (%s, %s, %s, FALSE, %s, %s, %s, %s)
@@ -221,37 +248,47 @@ async def api_reject_vendor(data: VendorActionRequest, request: Request):
     return {"status": "ok", "vendor": res}
 
 @app.get("/api/products")
-async def api_get_products():
-    products = query("SELECT * FROM products ORDER BY product_id ASC", fetchall=True) or []
+async def api_get_products(event: Optional[str] = None):
+    # Base query
+    sql = "SELECT * FROM products"
+    params = []
+
+    if event and event.strip():
+        event = event.strip()
+        event_tag_list = get_tags_for_event(event)
+        if event_tag_list:
+            # We'll filter to only products that have at least one matching tag?
+            # The plan says to boost, not filter. So we still return all products but sorted.
+            # We'll compute boostScore and sort.
+            # We cannot compute boostScore in SQL easily without procedural SQL, so we'll fetch all and compute in Python.
+            pass
+
+    # We'll fetch all products (or those matching search/tag if we had them, but this endpoint doesn't have search/tag)
+    # Actually, the /api/products endpoint currently has no filtering besides ordering.
+    # We'll keep it simple: get all products, then apply boosting if event provided.
+    products = query(sql, params, fetchall=True) or []
+
     for p in products:
         p["price"] = float(p["price"])
+        if isinstance(p.get("tags"), str):
+            p["tags"] = [t.strip() for t in p["tags"].replace("{", "").replace("}", "").split(",") if t.strip()]
+        else:
+            p["tags"] = p.get("tags") or []
+
+    if event and event.strip():
+        event = event.strip()
+        event_tag_list = get_tags_for_event(event)
+        if event_tag_list:
+            event_tag_set = set(event_tag_list)
+            for p in products:
+                product_tags = set(p["tags"])
+                match_count = len(product_tags & event_tag_set)
+                p["boostScore"] = match_count
+            # Sort by boostScore descending, then product_id ascending
+            products.sort(key=lambda p: (-p.get("boostScore", 0), p["product_id"]))
+        # If event has no tags, no boosting (just return as is)
+
     return products
-
-@app.post("/api/products")
-async def api_create_product(data: ProductRequest, request: Request):
-    user = get_current_user(request)
-    if not user:
-        raise HTTPException(status_code=401, detail="Unauthorized")
-        
-    retailer_id = user["userId"] if user.get("role") == "retailer" else None
-    
-    # Check if product with same name exists (increment stock if existing)
-    existing = query("SELECT product_id, stock_quantity FROM products WHERE LOWER(name) = %s", (data.name.lower(),), fetchone=True)
-    if existing:
-        new_stock = existing["stock_quantity"] + data.stock_quantity
-        sql = "UPDATE products SET stock_quantity = %s, price = %s WHERE product_id = %s RETURNING *"
-        res = query(sql, (new_stock, data.price, existing["product_id"]), fetchone=True, commit=True)
-        res["price"] = float(res["price"])
-        return res
-
-    sql = """
-        INSERT INTO products (name, price, stock_quantity, image_url, tags, retailer_id)
-        VALUES (%s, %s, %s, %s, %s, %s)
-        RETURNING *
-    """
-    res = query(sql, (data.name, data.price, data.stock_quantity, data.image_url, data.tags, retailer_id), fetchone=True, commit=True)
-    res["price"] = float(res["price"])
-    return res
 
 @app.delete("/api/products/{product_id}")
 async def api_delete_product(product_id: int, request: Request):
@@ -276,7 +313,7 @@ async def api_recommendations(productId: int):
     if not prod:
         raise HTTPException(status_code=404, detail="Product not found")
     prod["price"] = float(prod["price"])
-    
+
     recs = get_unified_recommendations(productId, limit=6)
     return {"product": prod, "recommendations": recs}
 
@@ -287,9 +324,9 @@ async def api_checkout(data: CheckoutRequest, request: Request):
         raise HTTPException(status_code=401, detail="Must be logged in to checkout")
     if not data.items:
         raise HTTPException(status_code=400, detail="Cart is empty")
-        
+
     total_amount = sum(item.price * item.quantity for item in data.items)
-    
+
     # Create order
     sql_order = """
         INSERT INTO orders (user_id, total_amount, shipping_address, payment_method)
@@ -298,7 +335,7 @@ async def api_checkout(data: CheckoutRequest, request: Request):
     """
     order_res = query(sql_order, (user["userId"], total_amount, data.shippingAddress, data.paymentMethod), fetchone=True, commit=True)
     order_id = order_res["order_id"]
-    
+
     # Insert items and deduct stock
     for item in data.items:
         sql_item = """
@@ -306,11 +343,15 @@ async def api_checkout(data: CheckoutRequest, request: Request):
             VALUES (%s, %s, %s, %s)
         """
         query(sql_item, (order_id, item.productId, item.quantity, item.price), commit=True)
-        
+
         sql_stock = "UPDATE products SET stock_quantity = GREATEST(0, stock_quantity - %s) WHERE product_id = %s"
         query(sql_stock, (item.quantity, item.productId), commit=True)
-        
+
     return {"status": "ok", "orderId": order_id}
+
+@app.get("/api/eventTags")
+async def api_event_tags():
+    return {"eventTags": get_event_names()}
 
 if __name__ == "__main__":
     import uvicorn

@@ -27,3 +27,9 @@ yarn-debug.log*
 # OS / Miscellaneous
 .DS_Store
 cookies.txt
+
+# Personal Documents (Resume)
+*Resume*
+*resume*
+generate_pdf.py
+Aman_Shegunasi_Resume.pdf

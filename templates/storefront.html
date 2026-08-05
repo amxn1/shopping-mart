@@ -25,21 +25,40 @@
         </form>
 
         <div class="flex gap-2 overflow-x-auto w-full md:w-auto py-1">
-            <a href="/" class="px-3 py-1.5 rounded-lg text-sm font-medium {% if not active_tag %}bg-indigo-600 text-white{% else %}bg-gray-100 text-gray-700 hover:bg-gray-200{% endif %}">
+            <a href="/" class="px-3 py-1.5 rounded-lg text-sm font-medium {% if not active_tag and not selected_event %}bg-indigo-600 text-white{% else %}bg-gray-100 text-gray-700 hover:bg-gray-200{% endif %}">
                 All
             </a>
             {% for tag in all_tags %}
-                <a href="/?tag={{ tag }}" class="px-3 py-1.5 rounded-lg text-sm font-medium whitespace-nowrap {% if active_tag == tag %}bg-indigo-600 text-white{% else %}bg-gray-100 text-gray-700 hover:bg-gray-200{% endif %}">
+                <a href="/?tag={{ tag }}{% if selected_event %}&event={{ selected_event }}{% endif %}" class="px-3 py-1.5 rounded-lg text-sm font-medium whitespace-nowrap {% if active_tag == tag %}bg-indigo-600 text-white{% else %}bg-gray-100 text-gray-700 hover:bg-gray-200{% endif %}">
                     {{ tag }}
                 </a>
             {% endfor %}
+            <!-- Event dropdown -->
+            <div class="relative">
+                <label for="event-select" class="sr-only">Event filter</label>
+                <select id="event-select" name="event" onchange="const url = new URL(window.location); url.searchParams.set('event', this.value); window.location = url;" class="px-3 py-1.5 rounded-lg text-sm font-medium bg-gray-100 text-gray-700 hover:bg-gray-200 focus:outline-none focus:ring-2 focus:ring-indigo-500">
+                    <option value="">All Events</option>
+                    {% for event in event_names %}
+                        <option value="{{ event }}" {% if selected_event == event %}selected{% endif %}>{{ event|title }}</option>
+                    {% endfor %}
+                </select>
+            </div>
         </div>
     </div>
 
     <!-- Product Grid -->
     <div>
         <h2 class="text-2xl font-bold text-gray-800 mb-6">
-            {% if active_tag %}Category: {{ active_tag }}{% elif search %}Search results for "{{ search }}"{% else %}Featured Products{% endif %}
+            {% if selected_event %}
+                Event: {{ selected_event|title }}
+                {% if active_tag %} + Tag: {{ active_tag }}{% endif %}
+            {% elif active_tag %}
+                Category: {{ active_tag }}
+            {% elif search %}
+                Search results for "{{ search }}"
+            {% else %}
+                Featured Products
+            {% endif %}
         </h2>
 
         {% if products %}
@@ -59,7 +78,7 @@
                                     {{ product.name }}
                                 </h3>
                                 <p class="text-indigo-600 font-extrabold text-lg mt-1">${{ "%.2f"|format(product.price) }}</p>
-                                
+
                                 {% if product.tags %}
                                     <div class="flex flex-wrap gap-1 mt-2">
                                         {% for t in product.tags %}
@@ -69,7 +88,7 @@
                                 {% endif %}
                             </div>
 
-                            <button onclick='addToCart({"productId": {{ product.product_id }}, "name": "{{ product.name }}", "price": {{ product.price }}, "imageUrl": "{{ product.image_url }}"})' 
+                            <button onclick='addToCart({"productId": {{ product.product_id }}, "name": "{{ product.name }}", "price": {{ product.price }}, "imageUrl": "{{ product.image_url }}"})'
                                     {% if product.stock_quantity <= 0 %}disabled{% endif %}
                                     class="w-full bg-slate-900 hover:bg-indigo-600 disabled:bg-gray-300 text-white font-medium py-2 rounded-xl transition">
                                 {% if product.stock_quantity > 0 %}Add to Cart{% else %}Out of Stock{% endif %}
@@ -91,7 +110,7 @@
 <div id="productModal" class="fixed inset-0 z-50 hidden bg-black/60 backdrop-blur-sm flex items-center justify-center p-4">
     <div class="bg-white max-w-2xl w-full rounded-3xl p-6 shadow-2xl relative max-h-[90vh] overflow-y-auto space-y-6">
         <button onclick="closeProductModal()" class="absolute top-4 right-4 text-gray-400 hover:text-gray-600 text-2xl font-bold">&times;</button>
-        
+
         <div id="modalContent" class="space-y-4">
             <!-- Loaded dynamically -->
         </div>
@@ -110,7 +129,7 @@
         try {
             const res = await fetch(`/api/recommendations?productId=${productId}`);
             const data = await res.json();
-            
+
             let html = `
                 <div class="flex flex-col md:flex-row gap-6 items-start">
                     <img src="${data.product.image_url || '/static/placeholder.jpg'}" class="w-full md:w-1/2 h-56 object-cover rounded-2xl border" onerror="this.src='/static/placeholder.jpg'">
